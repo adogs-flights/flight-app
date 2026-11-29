@@ -1,5 +1,51 @@
 # 🚀 작업 계획 및 기록 (Harness Execution)
 
+## [RESCUE-DOG-ORG-SCOPE] 구조견 정보를 담당 단체 전용으로 (2026-11-29)
+
+[참조 하네스]: AGENTS.md, docs/security.md, docs/backend.md, docs/frontend.md
+[상태]: **구현 완료 · 로컬 검증 완료. 운영 배포는 미실행.**
+
+[사용자 결정]
+- 구조견 정보를 **담당 단체(와 admin)만** 볼 수 있게 한다. 기존 "목록·개체 정보는
+  모든 단체가 공유" 정책을 폐기한다. 화면 필터 기본값 변경이 아니라 **서버 공개 범위
+  제한**이다.
+
+[설계 판단]
+- 격리 규칙은 `permissions.scope_to_org`에 모여 있으므로 구조견도 같은 함수를 쓴다.
+  목록 쿼리와 단건 조회(`_get_dog`) 두 곳에 걸면 상세·사진·기록·비용 전 엔드포인트가
+  함께 막힌다.
+- 남의 구조견은 **404**로 답한다. 403은 "그 id의 개체가 있다"는 사실을 알려주므로
+  공고번호·개체 존재 여부가 새어나간다. 기존 403이던 수정·삭제·비용도 404가 된다.
+- `_is_manager` / `PRIVATE_FIELDS` 마스킹 / `SHARED_RECORD_KINDS`는 삭제하지 않고
+  **2차 방어**로 남긴다. 범위를 걸지 않은 조회 경로가 나중에 추가돼도 개인정보가
+  바로 새지 않는다.
+- 프론트의 "우리 단체만" 체크박스는 목록에 우리 개체만 오므로 아무것도 걸러내지
+  않는다. 동작하지 않는 컨트롤이라 제거한다.
+
+[작업]
+- [x] `backend/routers/rescue_dogs.py`: 목록·`_get_dog`에 `scope_to_org` 적용, 문서화
+- [x] `backend/models.py`·`backend/permissions.py`: 공개 범위 주석·스펙 문구 갱신
+- [x] `backend/tests/test_rescue_dogs.py`: 타 단체 공유 전제 테스트를 격리 전제로 교체.
+      마스킹 2차 방어는 `_serialize` 단위 테스트로 덮음
+- [x] `frontend/src/pages/RescueDogView.jsx`: 무효해진 "우리 단체만" 필터 제거
+      (`uiVariants.js`의 `rescueDogCheckbox.usedBy`도 함께 정리)
+- [x] `docs/security.md`: 구조견 격리 규칙 기록
+
+[검증 결과]
+- `pytest tests/test_rescue_dogs.py`: 42 passed.
+- `pytest`(전체): 211 passed, 1 failed.
+  `test_claim.py::test_create_guest_submission_generates_lookup_token`은 이 변경 전
+  (git stash 상태)에서도 같이 실패하는 기존 실패다.
+- `ruff check .`: 기존 72건 그대로. 손댄 파일에는 사진 삭제 로직의 기존 BLE001 2건만 남음
+  (이번 변경으로 늘지 않음).
+- `npm run lint`: 0 errors / 18 warnings(기존 `set-state-in-effect` 경고 계열).
+- `node --test tests/*.test.mjs`: 15 passed. `npm run build`: 성공.
+- AI Auditor(`.agents/skills/ai_audit.py`): 저장소에 없어 실행하지 못함. 위 결과는 실제
+  실행한 로컬 검사 결과이며 AI Auditor 통과를 뜻하지 않음.
+- 운영 배포·브라우저 수동 확인은 하지 않았다.
+
+---
+
 ## [DEPARTURE-REMINDER] 출발일 D-7 / D-3 알림 (2026-11-28)
 
 [참조 하네스]: AGENTS.md, docs/pwa-web-push.md, docs/backend.md, docs/security.md

@@ -1,12 +1,17 @@
-"""구조견 관리 대장의 권한·마스킹 규칙.
+"""구조견 관리 대장의 권한 규칙.
 
-정책: 목록은 모든 단체가 공유해 보되, 임보자·입양자 개인정보는 담당 단체와
-admin만 본다. 수정·삭제도 담당 단체(또는 admin)만 한다.
+정책: 구조견은 담당 단체(와 admin)만 본다. 목록에는 우리 단체 개체만 오고,
+남의 개체는 상세·사진·기록·비용·수정·삭제 모두 404다. 존재 사실을 알리지
+않으려고 403이 아닌 404를 쓴다.
+
+라우터의 개인정보 마스킹은 범위 제한 아래에서는 걸리지 않는 2차 방어라
+_serialize를 직접 불러 검증한다.
 """
 
 from datetime import date, timedelta
 
 import models
+from routers import rescue_dogs
 from routers.auth import ACCESS_COOKIE_NAME, create_access_token
 
 
@@ -57,36 +62,27 @@ def test_anonymous_cannot_list_rescue_dogs(client):
     assert client.get("/api/rescue-dogs").status_code == 401
 
 
-# --- 조회 범위와 개인정보 마스킹 ---
+# --- 조회 범위: 담당 단체 전용 ---
 
 
-def test_org_user_sees_other_org_dog_without_personal_data(
+def test_list_excludes_other_org_dogs(
     client, db_session, make_user, make_organization
 ):
+    """남의 구조견은 이름·공고번호조차 목록에 오지 않는다."""
     org_a = make_organization(name="단체A", slug="a")
     org_b = make_organization(name="단체B", slug="b")
     _make_dog(db_session, org_b.id, name="메리")
+    _make_dog(db_session, org_a.id, name="구리")
 
     user = make_user(role="org", organization_id=org_a.id, email="a@b.com")
     _login(client, user.email)
 
     response = client.get("/api/rescue-dogs")
     assert response.status_code == 200
-    (dog,) = response.json()
+    body = response.json()
 
-    # 개체 정보는 공유된다.
-    assert dog["name"] == "메리"
-    assert dog["notice_number"] == "경북-칠곡-2026-00159"
-    assert dog["organization"]["name"] == "단체B"
-    # 개인정보는 전부 가려지고, 가린 사실만 알려준다.
-    assert dog["adopter_name"] is None
-    assert dog["adopter_address"] is None
-    assert dog["adopter_contact"] is None
-    assert dog["adopter_email"] is None
-    assert dog["foster_name"] is None
-    assert dog["foster_contact"] is None
-    assert dog["private_hidden"] is True
-    assert dog["can_edit"] is False
+    assert [dog["name"] for dog in body] == ["구리"]
+    assert body[0]["organization"]["name"] == "단체A"
 
 
 def test_owning_org_sees_personal_data(
@@ -122,34 +118,10 @@ def test_admin_sees_personal_data_of_every_org(
     assert dog["can_edit"] is True
 
 
-def test_private_hidden_is_false_when_there_is_nothing_to_hide(
+def test_detail_of_other_org_dog_is_not_found(
     client, db_session, make_user, make_organization
 ):
-    """가릴 개인정보가 아예 없으면 private_hidden은 서지 않는다."""
-    org_a = make_organization(name="단체A", slug="a")
-    org_b = make_organization(name="단체B", slug="b")
-    _make_dog(
-        db_session,
-        org_b.id,
-        status="protecting",
-        adopter_name=None,
-        adopter_address=None,
-        adopter_contact=None,
-        adopter_email=None,
-        foster_name=None,
-        foster_contact=None,
-    )
-
-    user = make_user(role="org", organization_id=org_a.id, email="a@b.com")
-    _login(client, user.email)
-
-    (dog,) = client.get("/api/rescue-dogs").json()
-    assert dog["private_hidden"] is False
-
-
-def test_detail_of_other_org_dog_is_masked(
-    client, db_session, make_user, make_organization
-):
+    """남의 개체는 상세도 404. 403이면 그 id의 개체가 있다는 뜻이 된다."""
     org_a = make_organization(name="단체A", slug="a")
     org_b = make_organization(name="단체B", slug="b")
     dog = _make_dog(db_session, org_b.id)
@@ -157,9 +129,36 @@ def test_detail_of_other_org_dog_is_masked(
     user = make_user(role="org", organization_id=org_a.id, email="a@b.com")
     _login(client, user.email)
 
-    body = client.get(f"/api/rescue-dogs/{dog.id}").json()
-    assert body["adopter_contact"] is None
-    assert body["can_edit"] is False
+    response = client.get(f"/api/rescue-dogs/{dog.id}")
+    assert response.status_code == 404
+    assert response.json()["detail"] == "구조견을 찾을 수 없습니다."
+
+
+def test_serialize_masks_private_data_for_non_manager(
+    db_session, make_user, make_organization
+):
+    """2차 방어: 범위를 걸지 않고 직렬화하면 개인정보와 모니터링이 가려진다."""
+    org_a = make_organization(name="단체A", slug="a")
+    org_b = make_organization(name="단체B", slug="b")
+    dog = _make_dog(db_session, org_b.id)
+    _make_record(db_session, dog.id, kind="vaccination", title="종합백신 1차")
+    _make_record(
+        db_session,
+        dog.id,
+        kind="monitoring",
+        scheduled_on=date.today() - timedelta(days=1),
+    )
+    db_session.refresh(dog)
+
+    outsider = make_user(role="org", organization_id=org_a.id, email="a@b.com")
+    out = rescue_dogs._serialize(dog, outsider)
+
+    assert out.can_edit is False
+    assert out.private_hidden is True
+    assert out.adopter_contact is None
+    assert out.foster_name is None
+    # 가린 모니터링이 지연 건수로 새어나가지 않는다.
+    assert out.overdue_count == 0
 
 
 # --- 생성 ---
@@ -255,7 +254,7 @@ def test_other_org_cannot_update_dog(
     response = client.put(
         f"/api/rescue-dogs/{dog.id}", data={"name": "탈취", "status": "protecting"}
     )
-    assert response.status_code == 403
+    assert response.status_code == 404
 
 
 def test_other_org_cannot_delete_dog(
@@ -268,7 +267,7 @@ def test_other_org_cannot_delete_dog(
     user = make_user(role="org", organization_id=org_a.id, email="a@b.com")
     _login(client, user.email)
 
-    assert client.delete(f"/api/rescue-dogs/{dog.id}").status_code == 403
+    assert client.delete(f"/api/rescue-dogs/{dog.id}").status_code == 404
 
 
 def test_owning_org_can_update_and_delete(
@@ -382,6 +381,18 @@ def test_photo_requires_org_login(client, db_session, make_user, make_organizati
     assert client.get(f"/api/rescue-dogs/{dog.id}/photo").status_code == 403
 
 
+def test_other_org_cannot_fetch_photo(
+    client, db_session, make_user, make_organization
+):
+    """사진도 담당 단체 전용이다."""
+    org_b = make_organization(name="단체B", slug="b")
+    dog = _make_dog(db_session, org_b.id, photo_object_key="rescuedog-x.png")
+
+    _org_login(client, make_user, make_organization)
+
+    assert client.get(f"/api/rescue-dogs/{dog.id}/photo").status_code == 404
+
+
 # ======================================================================================
 # 접종·검진·모니터링 기록
 # ======================================================================================
@@ -459,23 +470,21 @@ def test_dog_carries_overdue_count(client, db_session, make_user, make_organizat
     assert body["overdue_count"] == 2
 
 
-# --- 공개 범위: 모니터링은 담당 단체 전용 ---
+# --- 공개 범위: 기록도 담당 단체 전용 ---
 
 
-def test_other_org_sees_medical_records_but_not_monitoring(
+def test_other_org_cannot_read_records(
     client, db_session, make_user, make_organization
 ):
-    """접종·검진은 개체 의료 이력이라 공유하고, 모니터링은 감춘다."""
+    """접종·검진이라도 남의 개체 기록은 조회할 수 없다."""
     org_b = make_organization(name="단체B", slug="b")
     dog = _make_dog(db_session, org_b.id)
     _make_record(db_session, dog.id, kind="vaccination", title="종합백신 1차")
-    _make_record(db_session, dog.id, kind="checkup", title="건강검진")
     _make_record(db_session, dog.id, kind="monitoring", note="입양자 통화, 잘 지냄")
 
     _org_login(client, make_user, make_organization)
 
-    records = client.get(f"/api/rescue-dogs/{dog.id}/records").json()
-    assert sorted(r["kind"] for r in records) == ["checkup", "vaccination"]
+    assert client.get(f"/api/rescue-dogs/{dog.id}/records").status_code == 404
 
 
 def test_owning_org_sees_monitoring(client, db_session, make_user, make_organization):
@@ -486,20 +495,6 @@ def test_owning_org_sees_monitoring(client, db_session, make_user, make_organiza
     (record,) = client.get(f"/api/rescue-dogs/{dog.id}/records").json()
     assert record["kind"] == "monitoring"
     assert record["note"] == "입양자 통화, 잘 지냄"
-
-
-def test_overdue_count_excludes_monitoring_for_other_org(
-    client, db_session, make_user, make_organization
-):
-    """감춘 모니터링이 지연 건수로 새어나가면 안 된다."""
-    org_b = make_organization(name="단체B", slug="b")
-    dog = _make_dog(db_session, org_b.id)
-    _make_record(db_session, dog.id, kind="monitoring", scheduled_on=date.today() - timedelta(days=1))
-
-    _org_login(client, make_user, make_organization)
-
-    (body,) = client.get("/api/rescue-dogs").json()
-    assert body["overdue_count"] == 0
 
 
 # --- 쓰기 권한 ---
@@ -549,14 +544,14 @@ def test_other_org_cannot_write_records(
 
     assert client.post(
         f"/api/rescue-dogs/{dog.id}/records", json={"kind": "vaccination"}
-    ).status_code == 403
+    ).status_code == 404
     assert client.put(
         f"/api/rescue-dogs/{dog.id}/records/{record.id}",
         json={"title": "덮어쓰기"},
-    ).status_code == 403
+    ).status_code == 404
     assert client.delete(
         f"/api/rescue-dogs/{dog.id}/records/{record.id}"
-    ).status_code == 403
+    ).status_code == 404
 
 
 def test_update_and_delete_record(client, db_session, make_user, make_organization):
@@ -676,23 +671,23 @@ def test_expense_rejects_negative_amount(
 def test_other_org_cannot_even_read_expenses(
     client, db_session, make_user, make_organization
 ):
-    """금액·부담자는 단체 내부 정산 정보라 조회부터 막는다."""
+    """금액·부담자는 단체 내부 정산 정보다. 구조견 자체가 안 보이므로 404."""
     org_b = make_organization(name="단체B", slug="b")
     dog = _make_dog(db_session, org_b.id)
     expense = _make_expense(db_session, dog.id, payer_name="신수정")
 
     _org_login(client, make_user, make_organization)
 
-    assert client.get(f"/api/rescue-dogs/{dog.id}/expenses").status_code == 403
+    assert client.get(f"/api/rescue-dogs/{dog.id}/expenses").status_code == 404
     assert client.post(
         f"/api/rescue-dogs/{dog.id}/expenses", json={"amount": 1000}
-    ).status_code == 403
+    ).status_code == 404
     assert client.put(
         f"/api/rescue-dogs/{dog.id}/expenses/{expense.id}", json={"amount": 1}
-    ).status_code == 403
+    ).status_code == 404
     assert client.delete(
         f"/api/rescue-dogs/{dog.id}/expenses/{expense.id}"
-    ).status_code == 403
+    ).status_code == 404
 
 
 def test_settle_and_delete_expense(client, db_session, make_user, make_organization):

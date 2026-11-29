@@ -3,9 +3,14 @@
 단체 업무 화면이라 전 엔드포인트를 OrgUser로 잠근다(docs/security.md의
 "단체 업무 화면은 OrgUser 전용").
 
-조회 범위 정책은 permissions.py의 결정을 그대로 따른다. 즉 구조견 목록
-자체는 모든 단체가 공유해 보고, 임보자·입양자의 이름·주소·연락처·이메일
-같은 개인정보는 담당 단체(와 admin)만 본다. 수정·삭제도 담당 단체만 한다.
+조회 범위는 permissions.scope_to_org로 담당 단체(와 admin)로 제한한다. 구조견
+정보는 개체 정보·기록·사진·비용을 가릴 것 없이 담당 단체 내부 자료다. 남의
+구조견은 403이 아니라 404로 답한다. 403은 "그 id의 개체가 존재한다"는 사실을
+알려주므로 공고번호를 넣어 개체 존재 여부를 캐낼 수 있다.
+
+개인정보 마스킹(PRIVATE_FIELDS)과 모니터링 기록 가리기는 범위 제한 아래에서는
+걸릴 일이 없지만 2차 방어로 남겨 둔다. 범위를 걸지 않은 조회 경로가 나중에
+추가돼도 임보자·입양자 개인정보가 바로 새지 않는다.
 """
 
 import os
@@ -44,8 +49,9 @@ MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10MB
 VALID_STATUSES = {"protecting", "fostering", "adopted"}
 VALID_SEXES = {"male", "female"}
 
-# 접종·검진은 개체의 의료 이력이라 구조견 정보처럼 모든 단체가 공유한다.
-# 모니터링은 입양자 사후관리 기록이라 담당 단체만 본다.
+# 범위 제한을 통과한(=담당 단체·admin) 요청만 구조견에 닿으므로 아래 두 목록은
+# 2차 방어다. 범위를 걸지 않은 조회 경로가 생겼을 때 접종·검진만 남기고 모니터링
+# 기록과 개인정보를 가린다.
 SHARED_RECORD_KINDS = {"vaccination", "checkup"}
 
 # 담당 단체·admin만 볼 수 있는 개인정보 필드.
@@ -156,16 +162,22 @@ def _serialize(dog: models.RescueDog, user: models.User) -> schemas.RescueDog:
     return out
 
 
-def _get_dog(db: Session, dog_id: str) -> models.RescueDog:
-    dog = (
+def _get_dog(db: Session, dog_id: str, user: models.User) -> models.RescueDog:
+    """구조견 한 마리를 담당 단체 범위 안에서 찾는다.
+
+    모든 단건 엔드포인트(상세·사진·기록·비용·수정·삭제)가 이 함수를 거치므로
+    여기서 범위를 걸면 전부 함께 막힌다. 남의 구조견은 존재 사실을 알리지 않도록
+    404로 답한다.
+    """
+    query = (
         db.query(models.RescueDog)
         .options(
             joinedload(models.RescueDog.organization),
             selectinload(models.RescueDog.records),
         )
         .filter(models.RescueDog.id == dog_id)
-        .first()
     )
+    dog = permissions.scope_to_org(query, user, models.RescueDog).first()
     if not dog:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="구조견을 찾을 수 없습니다."
@@ -174,6 +186,7 @@ def _get_dog(db: Session, dog_id: str) -> models.RescueDog:
 
 
 def _require_manager(dog: models.RescueDog, user: models.User) -> None:
+    """쓰기 권한 확인. _get_dog의 범위 제한에 이어지는 2차 방어다."""
     if not _is_manager(dog, user):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -249,12 +262,12 @@ def list_rescue_dogs(
     db: DBSession,
     current_user: OrgUser,
 ) -> list[schemas.RescueDog]:
-    """구조견 목록. 모든 단체의 개체를 함께 보되 개인정보는 가린다.
+    """구조견 목록. 우리 단체가 담당하는 개체만 돌려준다(admin은 전 단체).
 
     구조일이 최근인 순으로 돌려준다. 구조일이 없는 개체는 맨 뒤로 가도록
     등록 시각을 보조 정렬키로 쓴다.
     """
-    dogs = (
+    query = (
         db.query(models.RescueDog)
         .options(
             joinedload(models.RescueDog.organization),
@@ -265,15 +278,15 @@ def list_rescue_dogs(
             models.RescueDog.rescued_on.desc().nullslast(),
             models.RescueDog.created_at.desc(),
         )
-        .all()
     )
+    dogs = permissions.scope_to_org(query, current_user, models.RescueDog).all()
     return [_serialize(dog, current_user) for dog in dogs]
 
 
 @router.get("/{dog_id}/photo")
 def get_rescue_dog_photo(dog_id: str, db: DBSession, current_user: OrgUser) -> Response:
-    """구조견 사진을 스트리밍한다. 내부 관리 자료라 로그인한 단체만 본다."""
-    dog = _get_dog(db, dog_id)
+    """구조견 사진을 스트리밍한다. 담당 단체(와 admin)만 볼 수 있다."""
+    dog = _get_dog(db, dog_id, current_user)
     if not dog.photo_object_key:
         raise HTTPException(status_code=404, detail="사진을 찾을 수 없습니다.")
     try:
@@ -292,7 +305,7 @@ def get_rescue_dog_photo(dog_id: str, db: DBSession, current_user: OrgUser) -> R
 def get_rescue_dog(
     dog_id: str, db: DBSession, current_user: OrgUser
 ) -> schemas.RescueDog:
-    return _serialize(_get_dog(db, dog_id), current_user)
+    return _serialize(_get_dog(db, dog_id, current_user), current_user)
 
 
 @router.put("/{dog_id}", response_model=schemas.RescueDog)
@@ -327,7 +340,7 @@ async def update_rescue_dog(
     프론트가 폼 전체를 보내므로 텍스트 필드는 전체 치환한다. 새 사진이 오면
     교체하고, 없으면 기존 사진을 유지한다.
     """
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
 
     if not _clean(name):
@@ -373,7 +386,7 @@ async def update_rescue_dog(
 @router.delete("/{dog_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_rescue_dog(dog_id: str, db: DBSession, current_user: OrgUser) -> None:
     """구조견을 삭제한다. 담당 단체(또는 admin)만 가능."""
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
 
     photo_key = dog.photo_object_key
@@ -418,10 +431,10 @@ def list_rescue_dog_records(
 ) -> list[models.RescueDogRecord]:
     """구조견의 접종·검진·모니터링 기록.
 
-    다른 단체에는 모니터링을 감춘다. 예정일이 빠른 순으로 돌려주고, 예정일이
-    없는 기록은 뒤로 보낸다.
+    구조견 자체가 담당 단체 전용이라 기록도 담당 단체만 본다. 예정일이 빠른
+    순으로 돌려주고, 예정일이 없는 기록은 뒤로 보낸다.
     """
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     records = _visible_records(dog, current_user)
     return sorted(
         records,
@@ -441,7 +454,7 @@ def create_rescue_dog_record(
     current_user: OrgUser,
 ) -> models.RescueDogRecord:
     """기록을 추가한다. 종류와 무관하게 담당 단체만 쓸 수 있다."""
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
 
     record = models.RescueDogRecord(
@@ -470,7 +483,7 @@ def update_rescue_dog_record(
     current_user: OrgUser,
 ) -> models.RescueDogRecord:
     """기록을 수정한다. 폼 전체를 받아 치환하되 kind는 바꾸지 않는다."""
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
     record = _get_record(db, dog, record_id)
 
@@ -491,7 +504,7 @@ def update_rescue_dog_record(
 def delete_rescue_dog_record(
     dog_id: str, record_id: str, db: DBSession, current_user: OrgUser
 ) -> None:
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
     record = _get_record(db, dog, record_id)
 
@@ -502,8 +515,8 @@ def delete_rescue_dog_record(
 # ======================================================================================
 # 비용 · 정산
 # ======================================================================================
-# 금액과 부담자 이름은 단체 내부 정산 정보라 접종·검진처럼 공유하지 않는다.
-# 조회까지 담당 단체로 막는다.
+# 금액과 부담자 이름은 단체 내부 정산 정보다. 구조견 범위 제한으로 이미 담당
+# 단체만 닿지만, 조회 권한 확인을 2차 방어로 남긴다.
 def _require_manager_for_money(dog: models.RescueDog, user: models.User) -> None:
     if not _is_manager(dog, user):
         raise HTTPException(
@@ -578,7 +591,7 @@ def list_rescue_dog_expenses(
     dog_id: str, db: DBSession, current_user: OrgUser
 ) -> schemas.RescueDogExpenseList:
     """구조견 한 마리의 비용 내역과 합계. 최근 지출이 위로 온다."""
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager_for_money(dog, current_user)
 
     expenses = (
@@ -607,7 +620,7 @@ def create_rescue_dog_expense(
     db: DBSession,
     current_user: OrgUser,
 ) -> models.RescueDogExpense:
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
 
     expense = models.RescueDogExpense(
@@ -637,7 +650,7 @@ def update_rescue_dog_expense(
     current_user: OrgUser,
 ) -> models.RescueDogExpense:
     """비용 내역을 수정한다. 폼 전체를 받아 치환한다."""
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
     expense = _get_expense(db, dog, expense_id)
 
@@ -660,7 +673,7 @@ def update_rescue_dog_expense(
 def delete_rescue_dog_expense(
     dog_id: str, expense_id: str, db: DBSession, current_user: OrgUser
 ) -> None:
-    dog = _get_dog(db, dog_id)
+    dog = _get_dog(db, dog_id, current_user)
     _require_manager(dog, current_user)
     expense = _get_expense(db, dog, expense_id)
 

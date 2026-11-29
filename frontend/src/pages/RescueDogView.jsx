@@ -1,4 +1,4 @@
-import { Button, FieldLabel, Heading, Input } from '../components/ui/primitives.js';
+import { Button, Heading, Input } from '../components/ui/primitives.js';
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../hooks/useAuth';
 import RescueDogCard from '../components/RescueDogCard';
@@ -10,13 +10,12 @@ import { DOG_STATUSES, formatWon } from '../utils/rescueDogUtils';
 const FILTERS = [{ value: 'ALL', label: '전체' }, ...DOG_STATUSES];
 
 export default function RescueDogView() {
-    const { apiClient, user } = useAuth();
+    const { apiClient } = useAuth();
 
     const [dogsState, setDogsState] = useState({ data: [], loading: true, error: '' });
     const [currentDog, setCurrentDog] = useState(null);
     const [activeFilter, setActiveFilter] = useState('ALL');
     const [searchText, setSearchText] = useState('');
-    const [onlyMine, setOnlyMine] = useState(false);
     // 시트 하단의 총/정산/미정산에 해당하는 우리 단체 전체 합계.
     const [expenseSummary, setExpenseSummary] = useState(null);
 
@@ -82,7 +81,6 @@ export default function RescueDogView() {
     const term = searchText.trim().toLowerCase();
     const filteredDogs = dogsState.data.filter(dog => {
         if (activeFilter !== 'ALL' && dog.status !== activeFilter) return false;
-        if (onlyMine && !dog.can_edit) return false;
         if (!term) return true;
         return [dog.name, dog.notice_number, dog.rescue_place, dog.microchip_number]
             .some(field => field?.toLowerCase().includes(term));
@@ -180,17 +178,6 @@ export default function RescueDogView() {
                     ))}
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                    {user?.organization_id && (
-                        <FieldLabel variant="rescueDogCheckbox">
-                            <Input
-                                type="checkbox"
-                                variant="rescueDogCheckbox"
-                                checked={onlyMine}
-                                onChange={e => setOnlyMine(e.target.checked)}
-                            />
-                            우리 단체만
-                        </FieldLabel>
-                    )}
                     {!dogsState.loading && !dogsState.error && (
                         <span className="text-xs font-bold text-muted-foreground whitespace-nowrap">총 {filteredDogs.length}마리</span>
                     )}

@@ -844,10 +844,7 @@ export const uiVariants = {
         },
         rescueDogCheckbox: {
             className: "flex items-center gap-2 text-xs font-bold text-muted-foreground cursor-pointer",
-            usedBy: [
-                "src/components/RescueDogExpensePanel.jsx",
-                "src/pages/RescueDogView.jsx",
-            ],
+            usedBy: ["src/components/RescueDogExpensePanel.jsx"],
         },
         rescueDogPhoto: {
             className: "flex flex-col items-center justify-center gap-2 w-full h-40 rounded-xl border-2 border-dashed border-border bg-muted/20 cursor-pointer hover:border-primary/40 hover:bg-muted/40 transition-all",
@@ -929,10 +926,7 @@ export const uiVariants = {
         },
         rescueDogCheckbox: {
             className: "w-4 h-4 rounded border-border accent-primary",
-            usedBy: [
-                "src/components/RescueDogExpensePanel.jsx",
-                "src/pages/RescueDogView.jsx",
-            ],
+            usedBy: ["src/components/RescueDogExpensePanel.jsx"],
         },
         default: {
             className: "h-11 w-full rounded-lg border-2 border-border bg-background px-4 py-2 text-sm transition-all focus:border-primary/50 focus-visible:outline-none",
