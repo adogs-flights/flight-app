@@ -22,6 +22,7 @@ API·업로드 파일·OAuth 응답은 캐시하지 않는다. 오프라인 업�
 - 승인/거절: 신청자에게 `/myapplications` 알림. 승인으로 자동 거절된 대기 신청자도 포함한다.
   같은 상태로 다시 저장하면 추가 발송하지 않는다. 기존 결과 이메일도 commit 이후로 옮겨
   외부 발송 실패가 신청 결과를 바꾸지 않게 한다.
+- 출발일 임박(D-7 / D-3): 현재 티켓 소유자에게 `/mytickets` 알림. 아래 "출발일 알림" 참조.
 - 개인 연락처, 신청 메시지, 티켓 제목은 잠금 화면 Push 본문에 넣지 않는다.
 
 `PushProvider`는 `SENT/EXPIRED/FAILED` 결과로 기술별 오류를 숨긴다. 서비스는 사용자의
@@ -30,11 +31,49 @@ API·업로드 파일·OAuth 응답은 캐시하지 않는다. 오프라인 업�
 현재 자동 재시도·내구성 큐는 없다. 응답 후 프로세스가 종료되면 작업이 유실될 수 있으며,
 202 응답은 접수만 의미한다. 사용자별 여러 기기에 순차 발송하며 요청별 10초 timeout을 둔다.
 
+## 출발일 알림 (D-7 / D-3)
+
+요청이 아니라 **시간**이 트리거인 유일한 알림이다. `services/departure_reminders.py`가
+잡 로직, `services/reminder_scheduler.py`가 실행 시각을 담당하고 `main.py`의 lifespan이
+태스크를 띄운다. 백엔드는 uvicorn 단일 프로세스(`--workers` 없음)라 프로세스 내
+스케줄러로도 중복 실행이 생기지 않는다. 호스트 systemd 타이머를 쓰지 않는 이유는
+배포만으로 동작하게 해 "코드는 있는데 운영에선 돌지 않는" 상태를 피하려는 것이다.
+
+- 실행 시각: **기동 60초 후 1회, 이후 매일 09:00 KST**. 기동 시 1회를 도는 이유는
+  매일 09:00 이후에 재기동되는 운영이면 그날 실행이 영구히 건너뛰어지기 때문이다.
+- 날짜는 **Asia/Seoul 기준**(`KST`). 컨테이너 TZ가 UTC라 `date.today()`는 하루 밀린다.
+- 수신자는 **현재 `ticket.owner_id` 1명**. 신청 확정 시 소유권이 이전되므로 소유자가
+  항상 출국 책임자이고, 출국 준비 체크리스트 권한(소유자·admin)과 범위가 같다.
+  새 신청 이메일처럼 소유 단체 회원 전원에게 보내지는 않는다.
+- 판정은 "정확히 D-7"이 아니라 **임계값 이하**다. 남은 일수 `d`에 대해 `d <= 7`,
+  `d <= 3`을 각각 미발송이면 대상으로 본다. 실행이 하루 빠져도, 출발 5일 전에 등록된
+  티켓도 알림을 받는다. 출발 당일(`d == 0`)과 지난 티켓은 제외한다.
+- 한 티켓당 **한 번에 한 건만** 보내고, 도달한 임계값은 모두 기록한다. 본문에는 임계값이
+  아니라 **실제 남은 일수**를 쓴다("출발이 2일 남았습니다"). 출발 하루 전에 등록된
+  티켓이 7일·3일 알림을 동시에 받지 않는다.
+- 멱등성은 `ticket_departure_reminders`의 `(ticket_id, user_id, days_before)` unique가
+  보장한다. `user_id`를 키에 포함하므로 소유권 이전 후 새 소유자는 자기 몫을 다시 받는다.
+- **기록을 먼저 commit한 뒤 발송한다.** 재시도·내구성 큐가 없어 발송 실패 시 재발송하지
+  않는 기존 푸시 성격을 그대로 따른다. 구독이 없는 소유자도 기록만 남고 발송은 0건이며,
+  나중에 구독해도 지난 알림을 소급 발송하지 않는다.
+- VAPID 미설정 시에는 **기록도 남기지 않고** 건너뛴다. 설정한 뒤 알림을 받게 하려는 것이다.
+- 알림 종류별 on/off는 없다. 설정 화면의 기기별 "알림 끄기"가 전체 수신을 끈다.
+
 ## DB / API
 
-단일 migration head는 `017 → 018`이다. `push_subscriptions`에는 UUID id, user_id FK,
-unique endpoint, p256dh, auth, created_at, updated_at을 저장한다. 사용자 삭제는 ORM cascade와
-DB `ON DELETE CASCADE`를 지원한다. 운영 PostgreSQL과 로컬 SQLite upsert를 각각 사용한다.
+단일 migration head는 `023`이다. 알림 관련 테이블은 `017 → 018`의 `push_subscriptions`와
+`022 → 023`의 `ticket_departure_reminders` 둘이다.
+
+`push_subscriptions`에는 UUID id, user_id FK, unique endpoint, p256dh, auth,
+created_at, updated_at을 저장한다. 사용자 삭제는 ORM cascade와 DB `ON DELETE CASCADE`를
+지원한다. 운영 PostgreSQL과 로컬 SQLite upsert를 각각 사용한다.
+
+`ticket_departure_reminders`에는 UUID id, ticket_id FK, user_id FK, days_before,
+sent_at과 `(ticket_id, user_id, days_before)` unique를 둔다. 두 FK 모두 `ON DELETE CASCADE`라
+티켓이나 사용자가 삭제되면 기록도 함께 사라진다.
+
+`main.py`는 `FLIGHT_SECRET_DIRECTORY`가 설정된 환경에서 마이그레이션을 **자동 실행하지
+않는다**. 운영은 기존 배포 절차의 마이그레이션 단계로 `023`을 적용해야 한다.
 
 | API | 인증 / 의미 |
 | --- | --- |

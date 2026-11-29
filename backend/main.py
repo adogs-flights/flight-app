@@ -1,5 +1,8 @@
+import asyncio
+import contextlib
 import os
 import sys
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from alembic.config import Config
@@ -13,6 +16,7 @@ import models
 from alembic import command
 from database import engine, get_db
 from runtime_secrets import secret_value
+from services.reminder_scheduler import reminder_loop
 from routers import (
     activity,
     auth,
@@ -105,10 +109,27 @@ if "FLIGHT_SECRET_DIRECTORY" not in os.environ:
 with Session(engine) as db:
     seed_data(db)
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """출발일 알림 스케줄러를 앱 수명과 함께 돌린다.
+
+    잡 자체는 예외를 삼키고 로그만 남기므로 이 태스크가 웹 요청 처리에
+    영향을 주지 않는다. 종료 시 취소하고 정리될 때까지 기다린다.
+    """
+    reminders = asyncio.create_task(reminder_loop())
+    try:
+        yield
+    finally:
+        reminders.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await reminders
+
+
 app = FastAPI(
     title="해봉티켓 API",
     description="보안이 강화된 이동봉사 일정 관리 API",
     version="1.4.0",
+    lifespan=lifespan,
 )
 
 # --- 🔒 전역 에러 핸들러 (보안 강화) ---

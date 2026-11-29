@@ -69,7 +69,7 @@ export default function NotificationsView() {
         <main className="max-w-2xl mx-auto p-6 space-y-6">
             <ActionLink as={Link} to="/" variant="notifications">해봉티켓으로 돌아가기</ActionLink>
             <Heading as="h1" variant="notifications">알림 설정</Heading>
-            <p className="text-muted-foreground">티켓 나눔 신청 결과와 내 티켓의 새 신청을 알려드립니다. 설정은 기기별로 적용됩니다.</p>
+            <p className="text-muted-foreground">티켓 나눔 신청 결과, 내 티켓의 새 신청, 담당 티켓 출발일이 다가올 때(7일·3일 전) 알려드립니다. 설정은 기기별로 적용됩니다.</p>
             {state.loading ? <LoadingSkeleton variant="notifications" /> : <dl className="bg-card border rounded-2xl p-5 space-y-3">
                 <div>알림 지원: {supported ? '지원됨' : '현재 환경에서 지원되지 않음'}</div>
                 <div>권한 상태: {permissionLabel[state.permission]}</div>

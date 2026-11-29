@@ -1,5 +1,96 @@
 # 🚀 작업 계획 및 기록 (Harness Execution)
 
+## [DEPARTURE-REMINDER] 출발일 D-7 / D-3 알림 (2026-11-28)
+
+[참조 하네스]: AGENTS.md, docs/pwa-web-push.md, docs/backend.md, docs/security.md
+[상태]: **구현 완료 · 로컬 검증 완료. 운영 배포는 미실행.**
+
+[사용자 결정]
+- 티켓 출발일 **1주일 전·3일 전** 알림을 추가한다.
+- 트리거는 **앱 내 스케줄러**(FastAPI lifespan). 호스트 systemd 타이머를 쓰지 않는다.
+  백엔드가 uvicorn 단일 프로세스(`--workers` 없음)라 중복 실행이 없고, 배포만 하면
+  동작해 "코드는 있는데 운영에선 안 도는" 상태(VAPID·`watch_folder` 전례)를 피한다.
+- 채널은 **웹푸시만**. 이메일 리마인더는 넣지 않는다.
+
+[설계 판단]
+- **수신자는 `ticket.owner_id` 1명.** 신청 확정 시 `ticket.owner_id = applicant_id`로
+  소유권이 이전되므로(`ticket_applications.py:233`) 출국 책임자는 항상 현재 소유자다.
+  출국 준비 체크리스트 권한(`_get_ticket_for_departure` = 소유자·admin)과도 일치한다.
+  소유 단체 회원 전원에게 보내지 않는 것은 기존 푸시 정책(열람 권한자에게만)을 따른 것.
+- **"정확히 D-7/D-3"이 아니라 임계값 방식.** 남은 일수 `d`에 대해 `d <= 7`, `d <= 3`을
+  각각 미발송이면 대상으로 본다. 이유: ① 컨테이너가 꺼져 있던 날을 건너뛰지 않는다
+  ② 출발 5일 전에 등록된 티켓도 알림을 받는다. 대신 **한 번에 한 건만** 보내고
+  본문에는 임계값이 아니라 **실제 남은 일수**를 쓴다("출발이 2일 남았습니다").
+  D-1에 등록된 티켓이 7일·3일 알림을 동시에 받는 일이 없다.
+- **멱등성은 DB 행으로 보장.** `ticket_departure_reminders`에
+  `(ticket_id, user_id, days_before)` unique. 재기동·중복 실행으로도 두 번 가지 않는다.
+  `user_id`를 키에 포함하므로 소유권이 이전되면 새 소유자는 자기 몫을 다시 받는다.
+- 기록 행을 **먼저 commit한 뒤 발송**한다. 현재 푸시에는 재시도·내구성 큐가 없어
+  (`docs/pwa-web-push.md`) 발송 실패 시 재발송하지 않는 기존 성격을 그대로 따른다.
+- 날짜는 **Asia/Seoul 기준**. 컨테이너 TZ가 UTC라 `date.today()`를 쓰면 하루가 밀린다.
+- 본문에 **티켓 제목·연락처를 넣지 않는다**(잠금 화면 노출 금지 규칙 유지).
+  이동 경로는 `/mytickets` — 서비스 워커 allowlist에 이미 있어 추가 작업 없음.
+
+[준수 보안 규칙]
+- 푸시 본문에 개인정보·티켓 제목 미포함. 알림 클릭 경로는 기존 allowlist 범위 내.
+- 잡은 자체 `SessionLocal`을 쓰고 요청 세션을 공유하지 않는다. 예외는 삼켜 로그만 남긴다.
+- VAPID 미설정 시 조용히 비활성(주요 서비스 영향 없음) — 기존 `WebPushSettings` 동작 유지.
+
+[작업]
+- [x] `models.TicketDepartureReminder` + migration `022 → 023`
+- [x] `services/departure_reminders.py`: 대상 조회·임계값 판정·기록·발송
+- [x] `services/reminder_scheduler.py`: 매일 09:00 KST 1회 실행하는 lifespan 태스크
+- [x] `main.py`에 lifespan 연결
+- [x] `tests/test_departure_reminders.py`
+- [x] `docs/pwa-web-push.md` 발송 상황표·스케줄러·운영 주의 갱신
+
+[운영 주의]
+- `main.py`는 `FLIGHT_SECRET_DIRECTORY`가 있으면 마이그레이션을 **자동 실행하지 않는다**.
+  운영은 기존 배포 절차의 마이그레이션 단계로 `023`을 적용해야 한다.
+- 스케줄러는 컨테이너가 떠 있는 동안만 돈다. 09:00 KST에 꺼져 있었으면 다음 기동 후
+  첫 실행에서 임계값 방식으로 따라잡는다.
+
+[변경 파일]
+- `backend/models.py`: `TicketDepartureReminder` 추가
+- `backend/alembic/versions/023_add_ticket_departure_reminders.py` (신규, `022 → 023`)
+- `backend/services/departure_reminders.py` (신규): 잡 로직
+- `backend/services/reminder_scheduler.py` (신규): 실행 시각
+- `backend/main.py`: lifespan으로 스케줄러 태스크 연결
+- `backend/tests/test_departure_reminders.py`, `backend/tests/test_migration_023.py` (신규)
+- `frontend/src/pages/NotificationsView.jsx`: 안내 문구에 출발일 알림 추가
+- `docs/pwa-web-push.md`: 발송 상황표·출발일 알림 절·DB 절 갱신
+
+프론트엔드 로직 변경은 없다. `/mytickets`가 서비스 워커 allowlist에 이미 있어
+`notificationUrl.js`·`sw.js`는 손대지 않았다.
+
+[검증 — 로컬]
+- `venv/bin/pytest`: **211개 통과 / 기존 실패 1개.** 추가한 25개는 모두 통과.
+  기존 실패는 `test_claim.py::test_create_guest_submission_generates_lookup_token`으로
+  `docs/pwa-web-push.md`에 이미 기록된 건이며 이 작업과 무관하다.
+- `venv/bin/ruff check` 신규·수정 파일: **통과(0건)**. 저장소 전체는 기존 75건이 남아 있고
+  그중 `main.py`의 2건(I001·`run_migrations`의 BLE001)은 변경 전에도 존재함을
+  `git show HEAD:backend/main.py` 린트로 확인했다. 의도적 광범위 예외에는
+  `ticket_applications.py:65`의 기존 관례대로 `# noqa: BLE001`을 붙였다.
+- `venv/bin/alembic heads`: **`023` 단일 head.**
+- `python -m compileall models.py main.py runtime_secrets.py routers services`: 통과.
+- 격리 SQLite `022 → 023 → 022 → 023` 왕복, unique 제약 실제 INSERT 위반, 두 FK의
+  `ON DELETE CASCADE` 반영 확인(`test_migration_023.py`).
+- 프론트엔드 `npm run lint`: **오류 0 · 경고 18**(기존과 동일).
+  `node --test tests/*.test.mjs`: 15/15 통과. `npm run build`: 통과(사전 캐시 10개 유지).
+- 테스트는 실제 Push 서비스에 접속하지 않는다. `conftest.py`의 `no_push_network`와
+  기록용 FakeProvider를 쓴다.
+
+[미검증 — 남은 일]
+- **운영 배포·마이그레이션 `023` 적용은 실행하지 않았다.**
+- 실제 기기에서 D-7/D-3 알림 수신, 09:00 KST 실제 발화는 운영 반영 후 확인해야 한다.
+- `.agents/skills/ai_audit.py`가 이 환경에 없어 **AI Auditor는 실행하지 못했다.**
+
+[이번 작업에서 새로 알게 된 것]
+- `main.py`가 `FLIGHT_SECRET_DIRECTORY` 유무로 마이그레이션 자동 실행을 가르므로,
+  운영에서는 새 테이블이 배포 절차의 마이그레이션 단계 없이는 생기지 않는다.
+  스키마를 추가하는 작업은 이 단계를 체크리스트에 포함해야 한다.
+
+
 ## [AWS-MIGRATION] AWS 이전 (2026-11-28)
 
 [참조 하네스]: AGENTS.md, docs/vault-runtime.md, docs/backend.md, docs/security.md, issue.md
