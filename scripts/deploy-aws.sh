@@ -30,6 +30,13 @@ FLIGHT_RUNTIME_GID=$(getent group flight-runtime | cut -d: -f3)
 # 비밀 없는 설정만 .env에 둔다. 시크릿 담긴 .env를 되살리지 않는다.
 test -f .env
 
+# 업로드 디렉터리는 컨테이너가 쓸 수 있어야 한다. 백엔드는 cap_drop ALL로
+# 돌아 root라도 CAP_DAC_OVERRIDE가 없으므로, 소유자가 아니면 권한 검사에
+# 걸려 쓰기가 막힌다(업로드가 502로 실패한다). 배포나 수동 작업에서
+# chown이 섞여 들어가도 여기서 바로잡는다.
+sudo -n install -d -m 0755 -o root -g root "$APP_DIR/data" "$APP_DIR/data/uploads"
+sudo -n chown -R root:root "$APP_DIR/data"
+
 # 인스턴스 프로파일로 ECR에 로그인한다. 저장된 자격증명은 없다.
 aws ecr get-login-password --region "$REGION" \
   | docker login --username AWS --password-stdin "$REGISTRY" >/dev/null

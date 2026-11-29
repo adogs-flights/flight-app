@@ -147,7 +147,7 @@ jobs:
             --instance-ids "${{ env.INSTANCE_ID }}" \
             --document-name AWS-RunShellScript \
             --comment "deploy ${{ github.sha }}" \
-            --parameters "commands=[\"#!/bin/bash\",\"set -euo pipefail\",\"cd /home/ubuntu/flight-app\",\"aws s3 cp s3://adogs-ticket-uploads/_deploy/${{ github.sha }}.tar.gz /tmp/d.tar.gz --region ${{ env.AWS_REGION }} --quiet\",\"tar xzf /tmp/d.tar.gz -C /home/ubuntu/flight-app\",\"rm -f /tmp/d.tar.gz\",\"chown -R ubuntu:ubuntu /home/ubuntu/flight-app\",\"chmod +x scripts/deploy-aws.sh scripts/db/init-roles.sh\",\"bash scripts/deploy-aws.sh ${{ github.sha }}\"],executionTimeout=[900]" \
+            --parameters "commands=[\"#!/bin/bash\",\"set -euo pipefail\",\"cd /home/ubuntu/flight-app\",\"aws s3 cp s3://adogs-ticket-uploads/_deploy/${{ github.sha }}.tar.gz /tmp/d.tar.gz --region ${{ env.AWS_REGION }} --quiet\",\"tar xzf /tmp/d.tar.gz -C /home/ubuntu/flight-app\",\"rm -f /tmp/d.tar.gz\",\"chown -R ubuntu:ubuntu docker-compose.yml nginx scripts frontend\",\"chmod +x scripts/deploy-aws.sh scripts/db/init-roles.sh\",\"bash scripts/deploy-aws.sh ${{ github.sha }}\"],executionTimeout=[900]" \
             --timeout-seconds 900 \
             --query 'Command.CommandId' --output text)
           echo "SSM 명령: $command_id"

@@ -27,7 +27,7 @@ async function harness(failAt) {
     JSON.stringify({ DATABASE_URL: 'postgresql+psycopg2://adogs-pg:pw@flight-db:5432/flight-db' }));
   await writeFile(join(secrets, 'DB_MIGRATION_PASSWORD'), 'migration-password');
 
-  for (const command of ['getent', 'docker', 'sudo', 'curl', 'aws', 'chgrp']) {
+  for (const command of ['getent', 'docker', 'sudo', 'curl', 'aws', 'install', 'chown']) {
     await writeFile(join(directory, command), `#!/bin/bash
 printf '%s %s\\n' '${command}' "$*" >> "$TRACE"
 if [[ '${command}' == getent ]]; then echo 'flight-runtime:x:987:'; fi
@@ -105,6 +105,13 @@ test('성공 시 마이그레이션과 기동 프로브가 교체보다 먼저 �
     assert.ok(reload >= 0, 'nginx 설정을 다시 읽히지 않았다');
     assert.ok(test_ < reload, '검사가 reload보다 먼저여야 한다');
     assert.ok(up < reload, '컨테이너 교체 후에 다시 읽혀야 한다');
+
+    // 백엔드는 cap_drop ALL로 돌아 root라도 CAP_DAC_OVERRIDE가 없다.
+    // 업로드 디렉터리 소유자가 아니면 쓰기가 막혀 업로드가 502로 실패한다.
+    assert.ok(/sudo .*chown -R root:root .*\/data/.test(calls),
+      '업로드 디렉터리 소유권을 보정하지 않았다');
+    const own = calls.search(/sudo .*chown -R root:root/);
+    assert.ok(own >= 0 && own < up, '소유권 보정이 컨테이너 교체보다 먼저여야 한다');
   } finally {
     await cleanup();
   }
