@@ -66,6 +66,12 @@ services:
       GDRIVE_UPLOAD_ADMIN_EMAIL: ${GDRIVE_UPLOAD_ADMIN_EMAIL:?required}
       KAKAO_REDIRECT_URI: ${KAKAO_REDIRECT_URI:?required}
       OTEL_SDK_DISABLED: "true"
+      # 오브젝트 스토리지 접속 정보. 비밀이 아니다.
+      # 자격증명은 발행된 시크릿 세대에서 읽는다(환경변수로 내려가지 않는다).
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_SECURE: ${MINIO_SECURE:-false}
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_REGION: ${MINIO_REGION:-}
     group_add:
       - ${FLIGHT_RUNTIME_GID:?host runtime group required}
     depends_on:

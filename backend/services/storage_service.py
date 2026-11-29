@@ -4,15 +4,24 @@ from functools import lru_cache
 
 from minio import Minio
 
+from runtime_secrets import secret_value
+
+# 접속 정보는 비밀이 아니므로 환경변수로 받는다.
 MINIO_ENDPOINT = os.environ.get("MINIO_ENDPOINT", "localhost:9000")
-MINIO_ACCESS_KEY = os.environ.get("MINIO_ACCESS_KEY", "")
-MINIO_SECRET_KEY = os.environ.get("MINIO_SECRET_KEY", "")
 MINIO_SECURE = os.environ.get("MINIO_SECURE", "false").lower() == "true"
 MINIO_BUCKET = os.environ.get("MINIO_BUCKET", "eticket-images")
+# AWS S3는 서명에 리전이 필요하다. MinIO는 빈 값으로도 동작한다.
+MINIO_REGION = os.environ.get("MINIO_REGION", "") or None
 
-# 개발용 로컬 파일시스템 폴백.
-# MINIO_ACCESS_KEY가 비어 있으면(=로컬 개발) MinIO 없이 디스크에 저장한다.
-# 운영에서는 키가 항상 설정되므로 이 경로를 타지 않는다.
+# 자격증명은 발행된 시크릿 세대에서 읽는다. 환경변수로 내려가지 않는다.
+# 개발 환경에서는 secret_value가 os.environ으로 되돌아간다.
+MINIO_ACCESS_KEY = secret_value("MINIO_ACCESS_KEY", "") or ""
+MINIO_SECRET_KEY = secret_value("MINIO_SECRET_KEY", "") or ""
+
+# 자격증명이 없으면 로컬 파일시스템에 저장한다.
+# 개발 환경의 폴백이며, 운영에서 자격증명이 빠지면 이 경로를 타게 되므로
+# 배포 후 실제로 오브젝트 스토리지에 쓰이는지 확인해야 한다
+# (과거에 운영이 이 폴백으로 동작하고 있었다).
 USE_LOCAL_STORAGE = not MINIO_ACCESS_KEY
 LOCAL_STORAGE_DIR = os.environ.get(
     "LOCAL_STORAGE_DIR",
@@ -31,6 +40,7 @@ def get_client() -> Minio:
         access_key=MINIO_ACCESS_KEY,
         secret_key=MINIO_SECRET_KEY,
         secure=MINIO_SECURE,
+        region=MINIO_REGION,
     )
     if not client.bucket_exists(MINIO_BUCKET):
         client.make_bucket(MINIO_BUCKET)
