@@ -72,6 +72,10 @@ export function createPreviewApi(onAction) {
                 data: [{ id: 'ui-preview-application', applicant: previewUser, status: 'pending', message: '이동봉사를 신청합니다.', contact: '연락처 예시' }],
             };
             if (url === `/tickets/${previewTicket.id}/checklist`) return { data: previewChecklist };
+            // 제출 검토의 '제출자 상태 링크 받기'. 실제 lookup_token 대신 예시 토큰을 준다.
+            if (url === `/guest-submissions/${previewSubmission.id}/status-link`) return {
+                data: { submission_id: previewSubmission.id, lookup_token: 'ui-preview-lookup-token' },
+            };
             if (url === `/tickets/${previewTicket.id}/eticket`) return {
                 data: new Blob(['<svg xmlns="http://www.w3.org/2000/svg" width="400" height="180"><rect width="400" height="180" fill="#f4f4f5"/><text x="30" y="90" font-size="24">SAMPLE E-TICKET</text></svg>'], { type: 'image/svg+xml' }),
             };
