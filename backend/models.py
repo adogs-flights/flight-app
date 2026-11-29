@@ -242,6 +242,42 @@ class TicketChecklistItem(Base):
     ticket = relationship("Ticket", back_populates="checklist_items")
 
 
+class TicketDepartureReminder(Base):
+    """출발일 임박 알림을 이미 보냈다는 기록.
+
+    알림을 보냈는지를 DB 행으로 판단한다. 스케줄러가 하루에 여러 번 돌거나
+    컨테이너가 재기동되어도 같은 (티켓, 수신자, 임계값) 조합은 한 번만 간다.
+
+    days_before는 "7일 전"·"3일 전"의 임계값이며 실제 남은 일수가 아니다.
+    남은 일수는 발송 시점에 계산해 본문에 넣는다.
+
+    수신자(user_id)를 키에 포함한 이유: 신청 확정으로 티켓 소유권이 이전되면
+    새 소유자는 자기 기준으로 알림을 다시 받아야 한다.
+    """
+
+    __tablename__ = "ticket_departure_reminders"
+    __table_args__ = (
+        UniqueConstraint(
+            "ticket_id",
+            "user_id",
+            "days_before",
+            name="uq_ticket_departure_reminders_target",
+        ),
+    )
+
+    id = Column(String, primary_key=True, default=generate_uuid)
+    ticket_id = Column(
+        String, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    user_id = Column(
+        String, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    days_before = Column(Integer, nullable=False)
+    sent_at = Column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
+
+
 class TicketApplication(Base):
     __tablename__ = "ticket_applications"
     __table_args__ = (
