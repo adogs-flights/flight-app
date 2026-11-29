@@ -478,8 +478,8 @@ class RescueDog(Base):
     """구조견 관리 대장.
 
     구글 시트의 3개 블록(구조견 정보 / 임보 / 입양)을 한 행으로 모은다.
-    임보자·입양자의 이름·주소·연락처·이메일은 개인정보이므로 담당 단체와
-    admin만 본다(permissions.py의 "전화번호는 자기 단체만" 규칙과 동일 계열).
+    단체 내부 자료라 개체 정보·기록·사진·비용 전부를 담당 단체(organization_id)
+    와 admin만 본다. 조회 범위는 permissions.scope_to_org로 건다.
     """
 
     __tablename__ = "rescue_dogs"
@@ -563,9 +563,8 @@ class RescueDogRecord(Base):
     테이블에 담는다. completed_on이 비어 있고 예정일이 지났으면 지연(overdue)
     으로 보고 화면에서 붉게 표시한다.
 
-    공개 범위는 종류에 따라 다르다. 접종·검진은 개체의 의료 이력이라 구조견
-    정보와 함께 모든 단체가 공유하고, 모니터링은 입양자 사후관리 기록이라
-    담당 단체와 admin만 본다. 등록·수정·삭제는 셋 다 담당 단체만 한다.
+    구조견 자체가 담당 단체 전용이므로 기록도 담당 단체와 admin만 조회·등록·
+    수정·삭제한다.
     """
 
     __tablename__ = "rescue_dog_records"
@@ -616,8 +615,8 @@ class RescueDogExpense(Base):
     것이다. 임보자가 먼저 부담한 병원비를 단체가 돌려주는 흐름이라 "누가 먼저
     냈는지"(payer_name)와 "돌려줬는지"(is_settled)를 함께 둔다.
 
-    금액과 임보자 이름은 단체 내부 정산 정보라 접종·검진처럼 공유하지 않는다.
-    담당 단체와 admin만 조회·수정한다.
+    금액과 임보자 이름은 단체 내부 정산 정보다. 구조견과 마찬가지로 담당 단체와
+    admin만 조회·수정한다.
     """
 
     __tablename__ = "rescue_dog_expenses"
