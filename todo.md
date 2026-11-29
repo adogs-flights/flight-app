@@ -196,7 +196,7 @@
 - [ ] 시크릿 발행기 systemd 유닛 이식(`flight-secrets`/`flight-runtime` 등가) + IMDS 차단 + 재부팅 후 자동 기동 확인
 - [ ] `shared-infra`·`monitoring_net` 외부 네트워크 생성 또는 compose에서 정리
 - [ ] OTEL 처리 방침 결정(ADOT 수집기 컨테이너 vs 비활성화). 미처리 시 내보내기 실패 로그가 쌓인다
-- [ ] 야간 백업 작업: `pg_dump` → S3 + EBS 스냅샷 일정. **1순위 선택의 전제 조건이므로 이 단계에서 반드시 완성**
+- [~] 야간 백업 작업: `pg_dump` → S3는 **완료**(`[BACKUP]` 항목 참조). **이 단계에서 완성하지 못해 운영 전환 후에 뒤늦게 만들었다.** EBS 스냅샷 일정은 **아직 없다** — 볼륨 전체 복구 수단이 없는 상태다
 
 저장소 변경
 - [ ] `docker-compose.yml`: 시크릿 바인드 경로, PostgreSQL 서비스 추가, 외부 네트워크 정리
@@ -249,15 +249,18 @@ Flexible은 오리진에 평문 80으로 접속하는데 새 인스턴스는 443
 **DNS 전환과 SSL 모드 전환(Full strict)을 동시에** 해야 한다. 순서가 어긋나면
 사이트가 끊긴다. 기존 OCI 오리진은 평문 80만 받으므로 모드를 미리 올릴 수도 없다.
 
-### 2단계 · 운영 전환 (짧은 점검, 주소는 그대로)
-- [ ] DNS TTL 사전 인하, 점검 공지
-- [ ] OCI 쓰기 차단 → 최종 `pg_dump` → AWS 복원, MinIO 증분 미러
-- [ ] `adogs-ticket.shop` DNS를 CloudFront로 전환
-- [ ] 구글 드라이브 웹훅을 AWS 쪽으로 재등록(주소는 동일 도메인이므로 채널 재생성만)
-- [ ] 임시 서브도메인 제거 및 임시 콜백 URI 정리
-- [ ] `BASE_URL`·`KAKAO_REDIRECT_URI`·og 태그는 **변경하지 않는다** → 로그인·메일·푸시·PWA 모두 그대로, 사용자 영향 0
-- [ ] 롤백 경로: DNS 되돌리기 + OCI 쓰기 재개(단일 동작)
-- [ ] 안정화 확인 후 OCI 자원 정리 시점 합의(**즉시 삭제하지 않고 일정 기간 보존**)
+### 2단계 · 운영 전환 (완료, 주소는 그대로)
+- [x] 최종 데이터 비교 — OCI와 AWS의 8개 테이블·업로드 52개가 **전부 일치**해 재이관이 불필요했다(09:02 스냅샷 이후 운영 쓰기가 없었다)
+- [x] `adogs-ticket.shop` DNS를 **EC2 탄력적 IP로 전환**. 계획의 CloudFront는 쓰지 않았다 — Cloudflare를 엣지로 유지했다
+- [x] **Cloudflare SSL/TLS 모드를 Full (strict)로 동시 전환.** Flexible은 오리진에 평문 80으로 접속하는데 새 인스턴스는 443만 받으므로 DNS와 모드를 함께 바꿔야 했다
+- [x] 임시 서브도메인(`aws.adogs-ticket.shop`) 제거
+- [x] `BASE_URL`·`KAKAO_REDIRECT_URI`·og 태그를 **변경하지 않아** 세션·웹푸시·PWA가 유지됐다
+- [~] 구글 드라이브 웹훅 재등록 — **불필요했다.** 도메인이 동일해 웹훅 URL도 같고, 애초에 감시 채널이 등록된 적이 없다(`watch_folder` 미호출)
+- [ ] OCI 자원 정리 시점 합의(**즉시 삭제하지 않고 일정 기간 보존**). 정리 범위는 flight 관련만 — 그 호스트에 타인의 서비스가 함께 있다
+
+### 전환 후 발견해 고친 것
+- **사진 업로드 502** — 배포 명령의 `chown -R ubuntu:ubuntu`가 업로드 디렉터리까지 바꿨다. 백엔드는 `cap_drop: ALL`로 돌아 root라도 `CAP_DAC_OVERRIDE`가 없어 소유자가 아니면 쓰기가 막힌다. 전환 직후 검증에서 **이미지 조회 200만 보고 "정상"으로 판단한 것이 빈틈이었다** — 쓰기를 확인하지 않았다. 배포의 `chown` 범위를 추출 대상으로 한정하고, 배포 스크립트가 교체 전에 소유권을 보정하며, 테스트가 그 순서를 검증한다
+- **nginx 설정 미적용** — 바인드 마운트라 파일만 바뀌고 프로세스는 옛 설정을 쓴다. `docker compose up -d`가 nginx 컨테이너를 재생성하지 않아 기존 도메인이 301을 주지 않았다. `deploy-aws.sh`에 `nginx -t` → `nginx -s reload`를 추가했다
 
 ### 검증
 - [ ] 프론트엔드 변경 후 `frontend`에서 `npm run lint`, `node --test tests/*.test.mjs`, `npm run build`
@@ -265,6 +268,53 @@ Flexible은 오리진에 평문 80으로 접속하는데 새 인스턴스는 443
 - [ ] AI Auditor(`.agents/skills/ai_audit.py`) 부재 시 실행 불가 사실을 기록하고 린트·테스트·빌드 결과와 구분해 보고
 - [ ] 검증 결과는 로컬 검증 / CI / 운영 배포 확인으로 구분해 기록
 - [ ] 임시 스크립트·스냅샷·검증 산출물 정리
+
+---
+
+## [STORAGE-S3] 업로드를 S3로 전환 (2026-11-29)
+
+[참조 하네스]: AGENTS.md, docs/vault-runtime.md, docs/security.md
+[상태]: **완료 — 실사용 업로드까지 확인.**
+
+[배경]
+운영 `flight-backend`에 `MINIO_*`가 하나도 없어 `storage_service.py`의
+`USE_LOCAL_STORAGE` 분기가 돌고 있었다. 여권·이티켓·구조견 사진이 오브젝트
+스토리지가 아니라 **인스턴스 로컬 디스크**에 있었다. 코드 주석의 "운영에서는
+키가 항상 설정되므로 이 경로를 타지 않는다"는 사실과 달랐다.
+
+[작업]
+- `runtime_secrets.OPTIONAL_NAMES`에 `MINIO_ACCESS_KEY`·`MINIO_SECRET_KEY` 등록
+- `storage_service`가 자격증명을 `os.environ` 대신 `secret_value()`로 읽게 바꿈.
+  **시크릿이 컨테이너 환경변수로 내려가지 않는 설계를 유지한다.** 개발 환경에서는
+  `secret_value`가 `os.environ`으로 되돌아가 동작이 같다
+- `Minio` 클라이언트에 `region` 전달(AWS S3는 서명에 리전이 필요하다)
+- 접속 정보(엔드포인트·버킷·리전·TLS)는 비밀이 아니므로 compose 환경변수
+- IAM 사용자 `haebong-uploads` — 버킷 하나와 4개 동작(`GetObject`·`PutObject`·
+  `DeleteObject`·`ListBucket`/`GetBucketLocation`)만 허용
+
+[순서를 지킨 이유]
+`read_runtime`은 `CONFIG_JSON`에 모르는 키가 있으면 **전체를 거부**한다. 코드 변경을
+먼저 배포하지 않고 키를 넣으면 백엔드가 시크릿을 전혀 읽지 못해 전면 중단된다.
+그래서 (1) 코드 배포 → (2) 기존 파일 이관 → (3) 자격증명 주입 순으로 진행했다.
+(2)를 (3)보다 먼저 한 이유는 전환 직후 기존 이미지 조회가 깨지지 않게 하기
+위해서다. DB가 참조하는 키가 S3에 미리 있어야 한다.
+
+[검증]
+- MinIO 클라이언트 ↔ 실제 S3: `put`·`get`·`delete`·`bucket_exists`·content-type
+  복원 모두 통과. **1단계에서 "코드 변경 없음"이라 주장했던 것을 실증했다**
+- DB 참조 키 23개 전수 조사(테이블 7곳의 `*_object_key`) — 전부 디스크에 존재
+- 기존 27개 파일 이관: 크기 불일치 0개, content-type 보존 확인
+- 전환 후 `USE_LOCAL_STORAGE: False` 확인
+- **로컬 `data/uploads`를 일시적으로 숨긴 상태에서 기존 이미지 조회 성공** —
+  로컬 폴백이 아니라 실제로 S3를 읽는다는 확증
+- 실사용: `POST /api/rescue-dogs` 201 → `GET .../photo` 200 → `DELETE` 204.
+  업로드·조회·삭제 전 과정 정상, 백엔드 오류 0건
+- 자격증명 임시 파일은 로컬·인스턴스 양쪽에서 삭제, S3 `_bootstrap/` 정리
+
+[메모]
+- 사본이 셋이다: S3 1차 · 로컬 디스크(롤백용) · S3 `_backup/uploads/`.
+  안정화 확인 후 로컬을 지운다
+- 디스크에 DB 참조가 없는 고아 파일 4개가 있다(27개 중 23개만 참조됨)
 
 ---
 
