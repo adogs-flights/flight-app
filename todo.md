@@ -1,5 +1,59 @@
 # 🚀 작업 계획 및 기록 (Harness Execution)
 
+## [SUBMISSION-STATUS-LINK] 단체가 제출자에게 상태 링크를 다시 안내 (2026-11-29)
+
+[참조 하네스]: AGENTS.md, docs/security.md, docs/backend.md, docs/frontend.md
+[상태]: **구현 완료 · 로컬 검증 완료. 커밋·배포는 미실행.**
+
+[사용자 결정]
+- 티켓 제출 후 제출자에게 주는 상태 URL을 **단체도 받아볼 수 있게** 한다.
+- 목적은 **제출자에게 링크를 다시 알려주기**(카카오로 전달)다.
+
+[설계 판단]
+- 처음 제안한 "조회 전용 토큰 분리"는 이 목적에 맞지 않는다. 승인 후 상태 페이지의
+  핵심은 `POST /departure-info`(여권·자리확약·주소)이고 이건 `lookup_token`만 받는다.
+  조회 전용 링크를 전달하면 제출자가 서류를 제출할 수 없다. 그래서 **제출자 본인의
+  전체 링크**를 단체가 가져갈 수 있게 한다.
+- 대신 노출 면을 좁힌다. 공용 응답 모델(`GuestTicketSubmission`)에는 계속 토큰을
+  싣지 않고(docs/security.md 규칙 유지), **전용 엔드포인트**
+  `GET /guest-submissions/{id}/status-link`를 담당 단체·admin에만 열어 요청할 때만
+  돌려준다. 목록을 띄울 때마다 모든 제출의 비밀이 흐르는 상태를 피한다.
+- 범위는 `scope_to_org`로 건다. 지정 단체가 없는 제출은 기존 목록과 동일하게
+  admin만 접근한다. 남의 제출은 404(존재 사실도 알리지 않음).
+- **토큰 재발급(rotate)은 쓰지 않는다.** 제출자가 옛 링크를 아직 갖고 있을 수 있어
+  재발급하면 그 링크가 죽는다. 링크 분실 대응은 "다시 알려주기"로 충분하다.
+- 새 컬럼·마이그레이션은 필요 없다(기존 토큰을 그대로 안내).
+- URL 조립(`/submission-status?id=..&token=..`)은 제출 완료 화면과 단체 화면 두 곳이
+  쓰게 되므로 공용 유틸로 뺀다. 프론트 라우트 모양을 백엔드로 옮기지 않는다.
+
+[작업]
+- [x] `backend/schemas.py`: `GuestSubmissionStatusLink` 전용 응답 추가
+- [x] `backend/routers/guest_submissions.py`: `GET /{id}/status-link` (OrgUser + scope_to_org)
+- [x] `frontend/src/utils/submissionStatusLink.js`: URL 조립 공용 유틸, 제출 완료 화면도 교체
+- [x] `frontend/src/components/modals/GuestSubmissionReviewModal.jsx`: "제출자 상태 링크 받기"
+      버튼 → 링크 표시·복사. 기존 `Input`/`Button` `copy` 변형과 `secondarySmall`을 재사용하고
+      `uiVariants.js`의 `usedBy`를 갱신
+- [x] `frontend/src/components/ui/previewData.js`: 미리보기 샘플 응답 등록(실제 API 미호출)
+- [x] `docs/security.md`: `lookup_token` 규칙에 예외·이유와 "조회 전용 토큰을 쓰지 않는 이유" 기록
+- [x] `backend/tests/test_submission_status_link.py` 신규 5건,
+      `frontend/tests/submission-status-link.test.mjs` 신규 3건
+
+[곁다리 수정]
+- `tests/test_claim.py::test_create_guest_submission_generates_lookup_token`이 예약번호 기반
+  옛 제출 폼을 보내 422로 깨져 있었다(기존 실패). 제출 생성 시 토큰 발급을 지키는
+  테스트이고 이번 변경이 그 토큰을 쓰므로, 현재 폼(카카오 아이디 + e티켓 이미지)에 맞추고
+  스토리지·드라이브 백업을 monkeypatch로 끊었다.
+
+[검증 결과]
+- `pytest`(전체): **217 passed, 0 failed.** 위 곁다리 수정으로 기존 실패 1건도 사라졌다.
+- `ruff check` 손댄 파일: 신규 0건(기존 `UP017` 3건은 손대지 않은 줄).
+- `npm run lint`: 0 errors / 17 warnings(기존 계열). `node --test tests/*.test.mjs`: 18 passed.
+- `npm run build`: 성공.
+- AI Auditor(`.agents/skills/ai_audit.py`): 저장소에 없어 실행하지 못함.
+- 브라우저 수동 확인과 운영 배포는 하지 않았다.
+
+---
+
 ## [RESCUE-DOG-ORG-SCOPE] 구조견 정보를 담당 단체 전용으로 (2026-11-29)
 
 [참조 하네스]: AGENTS.md, docs/security.md, docs/backend.md, docs/frontend.md

@@ -282,6 +282,35 @@ def get_submission_status(
     return submission
 
 
+@router.get(
+    "/{submission_id}/status-link",
+    response_model=schemas.GuestSubmissionStatusLink,
+)
+def get_submission_status_link(
+    submission_id: str, db: DBSession, current_user: OrgUser
+) -> schemas.GuestSubmissionStatusLink:
+    """담당 단체가 제출자에게 상태 조회 링크를 다시 안내하려고 토큰을 가져온다.
+
+    링크를 분실한 제출자에게 단체가 카카오로 다시 보내주는 용도다. 토큰은 공용
+    응답 모델에 싣지 않고(docs/security.md) 이 엔드포인트로 요청할 때만 내려,
+    목록을 띄울 때마다 모든 제출의 비밀이 흐르는 상태를 피한다.
+
+    범위는 목록과 같은 scope_to_org다. 지정 단체가 없는 제출은 admin만 가져갈 수
+    있고, 남의 제출은 존재 사실을 알리지 않도록 404로 답한다.
+    """
+    query = db.query(models.GuestTicketSubmission).filter(
+        models.GuestTicketSubmission.id == submission_id
+    )
+    submission = scope_to_org(
+        query, current_user, models.GuestTicketSubmission
+    ).first()
+    if not submission:
+        raise HTTPException(status_code=404, detail="제출 내역을 찾을 수 없습니다.")
+    return schemas.GuestSubmissionStatusLink(
+        submission_id=submission.id, lookup_token=submission.lookup_token
+    )
+
+
 @router.get("", response_model=list[schemas.GuestTicketSubmission])
 def list_guest_submissions(
     db: DBSession,

@@ -631,6 +631,23 @@ class GuestTicketSubmissionCreated(GuestTicketSubmission):
     lookup_token: str
 
 
+class GuestSubmissionStatusLink(BaseModel):
+    """담당 단체가 제출자에게 상태 조회 링크를 다시 안내할 때 쓰는 응답.
+
+    lookup_token은 공용 응답 모델(`GuestTicketSubmission`)에 싣지 않는다는 규칙을
+    유지하되, 링크를 분실한 제출자에게 단체가 다시 알려줄 수 있어야 하므로 담당
+    단체가 요청할 때만 이 전용 응답으로 돌려준다. 목록을 띄울 때마다 모든 제출의
+    토큰이 흐르는 상태를 피하려고 별도 엔드포인트로 분리했다.
+
+    조회 전용 토큰을 따로 두지 않은 이유: 승인 후 상태 페이지의 핵심 동작인
+    출국 준비 서류 제출(`POST /{id}/departure-info`)이 lookup_token만 받으므로,
+    조회 전용 링크를 전달하면 제출자가 서류를 낼 수 없다.
+    """
+
+    submission_id: str
+    lookup_token: str
+
+
 class GuestSubmissionReject(BaseModel):
     admin_note: str | None = None
 
