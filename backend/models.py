@@ -497,7 +497,7 @@ class RescueDog(Base):
     id = Column(String, primary_key=True, default=generate_uuid)
 
     # --- 구조견 정보 ---
-    # 공고번호(예: 경북-칠곡-2026-00159). 사설 구조는 공고가 없어 nullable.
+    # 공고번호(예: 지역-시군구-2026-00000). 사설 구조는 공고가 없어 nullable.
     notice_number = Column(String, nullable=True, index=True)
     name = Column(String, nullable=False)
     photo_object_key = Column(String, nullable=True)  # 사진(스토리지 키)
