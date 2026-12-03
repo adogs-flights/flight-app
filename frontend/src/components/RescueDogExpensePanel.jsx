@@ -37,7 +37,7 @@ function ExpenseForm({ draft, onChange, onSubmit, onCancel, saving }) {
                         step="10"
                         value={draft.amount}
                         onChange={e => onChange('amount', e.target.value)}
-                        placeholder="76170"
+                        placeholder="50000"
                     />
                 </div>
             </div>
@@ -62,7 +62,7 @@ function ExpenseForm({ draft, onChange, onSubmit, onCancel, saving }) {
                         variant="compact"
                         value={draft.payer_name}
                         onChange={e => onChange('payer_name', e.target.value)}
-                        placeholder="예: 신수정"
+                        placeholder="예: 홍길동"
                     />
                 </div>
             </div>

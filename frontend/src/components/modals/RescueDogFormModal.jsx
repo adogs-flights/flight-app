@@ -220,7 +220,7 @@ export default function RescueDogFormModal({ isOpen, onClose, dog, onDogSaved })
                             variant="default"
                             value={form.name}
                             onChange={e => handleChange('name', e.target.value)}
-                            placeholder="예: 구리"
+                            placeholder="예: 멍멍이"
                         />
                     </Field>
                     <Field label="공고번호">
@@ -228,7 +228,7 @@ export default function RescueDogFormModal({ isOpen, onClose, dog, onDogSaved })
                             variant="default"
                             value={form.noticeNumber}
                             onChange={e => handleChange('noticeNumber', e.target.value)}
-                            placeholder="예: 경북-칠곡-2026-00159"
+                            placeholder="예: 지역-시군구-2026-00000"
                         />
                     </Field>
                 </div>
@@ -262,7 +262,7 @@ export default function RescueDogFormModal({ isOpen, onClose, dog, onDogSaved })
                         variant="default"
                         value={form.rescuePlace}
                         onChange={e => handleChange('rescuePlace', e.target.value)}
-                        placeholder="예: 칠곡시보호소"
+                        placeholder="예: OO시 보호소"
                     />
                 </Field>
 
@@ -310,7 +310,7 @@ export default function RescueDogFormModal({ isOpen, onClose, dog, onDogSaved })
                 </div>
 
                 <Field label="주소">
-                    <Input variant="default" value={form.fosterAddress} onChange={e => handleChange('fosterAddress', e.target.value)} placeholder="예: 경기도 용인" />
+                    <Input variant="default" value={form.fosterAddress} onChange={e => handleChange('fosterAddress', e.target.value)} placeholder="예: OO시 OO구" />
                 </Field>
 
                 <Field label="임보 비고">

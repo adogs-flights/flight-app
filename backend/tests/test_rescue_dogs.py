@@ -29,15 +29,15 @@ def _authenticate(client, user):
 def _make_dog(db_session, organization_id, name="구리", **kwargs):
     fields = {
         "name": name,
-        "notice_number": kwargs.pop("notice_number", "경북-칠곡-2026-00159"),
+        "notice_number": kwargs.pop("notice_number", "지역-시군구-2026-00000"),
         "status": kwargs.pop("status", "adopted"),
         "organization_id": organization_id,
-        "adopter_name": kwargs.pop("adopter_name", "황나진"),
-        "adopter_address": kwargs.pop("adopter_address", "산본주공 11단지"),
-        "adopter_contact": kwargs.pop("adopter_contact", "010-2210-5544"),
+        "adopter_name": kwargs.pop("adopter_name", "홍길동"),
+        "adopter_address": kwargs.pop("adopter_address", "OO시 OO구 OO아파트"),
+        "adopter_contact": kwargs.pop("adopter_contact", "010-0000-0000"),
         "adopter_email": kwargs.pop("adopter_email", "adopter@example.com"),
-        "foster_name": kwargs.pop("foster_name", "신수정"),
-        "foster_contact": kwargs.pop("foster_contact", "010-3210-3957"),
+        "foster_name": kwargs.pop("foster_name", "김철수"),
+        "foster_contact": kwargs.pop("foster_contact", "010-1111-1111"),
     }
     fields.update(kwargs)
     dog = models.RescueDog(**fields)
@@ -96,9 +96,9 @@ def test_owning_org_sees_personal_data(
 
     (dog,) = client.get("/api/rescue-dogs").json()
 
-    assert dog["adopter_name"] == "황나진"
-    assert dog["adopter_contact"] == "010-2210-5544"
-    assert dog["foster_name"] == "신수정"
+    assert dog["adopter_name"] == "홍길동"
+    assert dog["adopter_contact"] == "010-0000-0000"
+    assert dog["foster_name"] == "김철수"
     assert dog["private_hidden"] is False
     assert dog["can_edit"] is True
 
@@ -114,7 +114,7 @@ def test_admin_sees_personal_data_of_every_org(
 
     (dog,) = client.get("/api/rescue-dogs").json()
 
-    assert dog["adopter_name"] == "황나진"
+    assert dog["adopter_name"] == "홍길동"
     assert dog["can_edit"] is True
 
 
@@ -175,16 +175,16 @@ def test_create_binds_dog_to_creator_organization(
         "/api/rescue-dogs",
         data={
             "name": "구리",
-            "notice_number": "경북-칠곡-2026-00159",
+            "notice_number": "지역-시군구-2026-00000",
             "rescued_on": "2026-11-07",
             "birth_on": "2026-09-15",
             "sex": "male",
-            "rescue_place": "칠곡시보호소",
+            "rescue_place": "OO시 보호소",
             "status": "adopted",
             "is_neutered": "false",
             "adopted_on": "2026-11-14",
-            "adopter_name": "황나진",
-            "adopter_contact": "010-2210-5544",
+            "adopter_name": "홍길동",
+            "adopter_contact": "010-0000-0000",
         },
     )
 
@@ -285,7 +285,7 @@ def test_owning_org_can_update_and_delete(
             "name": "구리",
             "status": "adopted",
             "adopted_on": "2026-11-14",
-            "adopter_name": "황나진",
+            "adopter_name": "홍길동",
             "is_neutered": "true",
         },
     )
@@ -608,7 +608,7 @@ def test_deleting_dog_removes_its_records(
 # ======================================================================================
 # 비용 · 정산
 # ======================================================================================
-def _make_expense(db_session, dog_id, amount=76170, is_settled=False, **kwargs):
+def _make_expense(db_session, dog_id, amount=50000, is_settled=False, **kwargs):
     expense = models.RescueDogExpense(
         dog_id=dog_id, amount=amount, is_settled=is_settled, **kwargs
     )
@@ -624,12 +624,12 @@ def test_expense_list_carries_sheet_totals(
     """시트 하단의 총 금액 / 정산 금액 / 미정산 금액을 그대로 돌려준다."""
     org = _org_login(client, make_user, make_organization)
     dog = _make_dog(db_session, org.id)
-    _make_expense(db_session, dog.id, amount=76170, is_settled=True, category="병원진료")
+    _make_expense(db_session, dog.id, amount=50000, is_settled=True, category="병원진료")
     _make_expense(db_session, dog.id, amount=30000, is_settled=False, category="접종")
 
     body = client.get(f"/api/rescue-dogs/{dog.id}/expenses").json()
 
-    assert body["summary"] == {"total": 106170, "settled": 76170, "unsettled": 30000}
+    assert body["summary"] == {"total": 80000, "settled": 50000, "unsettled": 30000}
     assert len(body["items"]) == 2
 
 
@@ -641,9 +641,9 @@ def test_create_expense(client, db_session, make_user, make_organization):
         f"/api/rescue-dogs/{dog.id}/expenses",
         json={
             "spent_on": "2026-11-17",
-            "payer_name": "신수정",
+            "payer_name": "김철수",
             "category": "병원진료",
-            "amount": 76170,
+            "amount": 50000,
             "is_settled": True,
             "note": "곰팡이성 피부병 진료. 약욕",
         },
@@ -651,8 +651,8 @@ def test_create_expense(client, db_session, make_user, make_organization):
 
     assert response.status_code == 201
     body = response.json()
-    assert body["amount"] == 76170
-    assert body["payer_name"] == "신수정"
+    assert body["amount"] == 50000
+    assert body["payer_name"] == "김철수"
     assert body["is_settled"] is True
 
 
@@ -674,7 +674,7 @@ def test_other_org_cannot_even_read_expenses(
     """금액·부담자는 단체 내부 정산 정보다. 구조견 자체가 안 보이므로 404."""
     org_b = make_organization(name="단체B", slug="b")
     dog = _make_dog(db_session, org_b.id)
-    expense = _make_expense(db_session, dog.id, payer_name="신수정")
+    expense = _make_expense(db_session, dog.id, payer_name="김철수")
 
     _org_login(client, make_user, make_organization)
 
@@ -693,11 +693,11 @@ def test_other_org_cannot_even_read_expenses(
 def test_settle_and_delete_expense(client, db_session, make_user, make_organization):
     org = _org_login(client, make_user, make_organization)
     dog = _make_dog(db_session, org.id)
-    expense = _make_expense(db_session, dog.id, amount=76170, is_settled=False)
+    expense = _make_expense(db_session, dog.id, amount=50000, is_settled=False)
 
     response = client.put(
         f"/api/rescue-dogs/{dog.id}/expenses/{expense.id}",
-        json={"amount": 76170, "is_settled": True, "payer_name": "신수정"},
+        json={"amount": 50000, "is_settled": True, "payer_name": "김철수"},
     )
     assert response.status_code == 200
     assert response.json()["is_settled"] is True
@@ -747,7 +747,7 @@ def test_org_summary_counts_only_own_organization(
     org_b = make_organization(name="단체B", slug="b")
     dog_a = _make_dog(db_session, org_a.id, name="구리")
     dog_b = _make_dog(db_session, org_b.id, name="메리")
-    _make_expense(db_session, dog_a.id, amount=76170, is_settled=True)
+    _make_expense(db_session, dog_a.id, amount=50000, is_settled=True)
     _make_expense(db_session, dog_a.id, amount=30000, is_settled=False)
     _make_expense(db_session, dog_b.id, amount=999999, is_settled=False)
 
@@ -755,7 +755,7 @@ def test_org_summary_counts_only_own_organization(
     _login(client, user.email)
 
     summary = client.get("/api/rescue-dogs/expenses/summary").json()
-    assert summary == {"total": 106170, "settled": 76170, "unsettled": 30000}
+    assert summary == {"total": 80000, "settled": 50000, "unsettled": 30000}
 
 
 def test_org_summary_is_zero_without_expenses(
