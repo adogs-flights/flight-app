@@ -541,7 +541,7 @@ export const uiVariants = {
         },
         secondarySmall: {
             className: "px-2.5 py-1 text-[11px] font-bold rounded-lg bg-secondary text-secondary-foreground border border-border hover:bg-muted transition-all active:scale-95",
-            usedBy: ["src/pages/AdminView.jsx","src/pages/SubmissionReviewView.jsx"],
+            usedBy: ["src/pages/AdminView.jsx","src/pages/SubmissionReviewView.jsx","src/components/modals/GuestSubmissionReviewModal.jsx"],
         },
         secondaryMobile: {
             className: "px-3 py-1.5 text-[11px] font-bold rounded-lg bg-secondary border border-border",
@@ -586,7 +586,7 @@ export const uiVariants = {
         },
         copy: {
             className: "shrink-0 h-10 px-3 text-xs font-bold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition-colors",
-            usedBy: ["src/pages/GuestTicketSubmitView.jsx"],
+            usedBy: ["src/pages/GuestTicketSubmitView.jsx","src/components/modals/GuestSubmissionReviewModal.jsx"],
         },
         submitDisabled: {
             className: "w-full inline-flex items-center justify-center h-11 px-4 py-2 text-sm font-bold transition-all rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 shadow-lg shadow-primary/20 hover:scale-[0.99] active:scale-[0.97] disabled:opacity-50",
@@ -946,7 +946,7 @@ export const uiVariants = {
         },
         copy: {
             className: "flex-1 h-10 rounded-lg border-2 border-border bg-background px-3 text-[11px] text-muted-foreground focus:outline-none",
-            usedBy: ["src/pages/GuestTicketSubmitView.jsx"],
+            usedBy: ["src/pages/GuestTicketSubmitView.jsx","src/components/modals/GuestSubmissionReviewModal.jsx"],
         },
         file: {
             className: "flex w-full rounded-lg border-2 border-border bg-background px-4 py-2 text-sm transition-all focus:border-primary/50 focus-visible:outline-none file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border-0 file:text-xs file:font-bold file:bg-primary file:text-primary-foreground",

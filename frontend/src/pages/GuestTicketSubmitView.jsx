@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../hooks/useAuth';
 import SelectField from '../components/ui/SelectField';
+import { buildSubmissionStatusUrl } from '../utils/submissionStatusLink';
 import logo from '../assets/flight-app.PNG';
 
 // 리버스 프록시의 요청 크기 제한(흔히 1MB)에 걸리지 않도록,
@@ -138,7 +139,7 @@ export default function GuestTicketSubmitView() {
 
     // 제출자에게 안내할 상태 조회 링크 (lookup_token 포함)
     const statusUrl = result
-        ? `${window.location.origin}/submission-status?id=${result.id}&token=${result.lookup_token}`
+        ? buildSubmissionStatusUrl(result.id, result.lookup_token)
         : '';
 
     const handleCopy = async () => {

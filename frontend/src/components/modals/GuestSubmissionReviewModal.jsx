@@ -5,6 +5,7 @@ import Modal from '../ui/Modal';
 import SelectField from '../ui/SelectField';
 import { useAuth } from '../../hooks/useAuth';
 import { getAirportColor, getAirportLabel } from '../../utils/airportUtils';
+import { buildSubmissionStatusUrl } from '../../utils/submissionStatusLink';
 
 const emptyForm = {
     title: '',
@@ -36,11 +37,18 @@ export default function GuestSubmissionReviewModal({ isOpen, onClose, submission
     const [passportUrl, setPassportUrl] = useState('');
     const [seatConfirmUrl, setSeatConfirmUrl] = useState('');
     const [error, setError] = useState('');
+    // 제출자에게 다시 안내할 상태 링크. 비밀(lookup_token)이라 버튼을 누를 때만 받아온다.
+    const [statusLink, setStatusLink] = useState('');
+    const [statusLinkLoading, setStatusLinkLoading] = useState(false);
+    const [statusLinkCopied, setStatusLinkCopied] = useState(false);
 
     useEffect(() => {
         let active = true;
         setImageUrl('');
         setImageFailed(false);
+        // 다른 제출의 링크가 남지 않게 제출이 바뀌면 지운다.
+        setStatusLink('');
+        setStatusLinkCopied(false);
         if (!isOpen || !submission) {
             setForm(emptyForm);
             setShowReject(false);
@@ -172,6 +180,29 @@ export default function GuestSubmissionReviewModal({ isOpen, onClose, submission
     };
 
 
+    const handleLoadStatusLink = async () => {
+        setStatusLinkLoading(true);
+        setError('');
+        try {
+            const res = await apiClient.get(`/guest-submissions/${submission.id}/status-link`);
+            setStatusLink(buildSubmissionStatusUrl(res.data.submission_id, res.data.lookup_token));
+        } catch (err) {
+            setError(err.response?.data?.detail || '상태 링크를 불러오지 못했습니다.');
+        } finally {
+            setStatusLinkLoading(false);
+        }
+    };
+
+    const handleCopyStatusLink = async () => {
+        try {
+            await navigator.clipboard.writeText(statusLink);
+            setStatusLinkCopied(true);
+            setTimeout(() => setStatusLinkCopied(false), 2000);
+        } catch {
+            setError('링크 복사에 실패했습니다. 링크를 직접 선택해 복사해주세요.');
+        }
+    };
+
     const footer = (
         <div className="flex items-center justify-end w-full gap-2 flex-wrap">
             <Button
@@ -204,6 +235,41 @@ export default function GuestSubmissionReviewModal({ isOpen, onClose, submission
                     {submission.kakao_id && (
                         <div className="text-sm"><span className="font-bold">카카오톡 아이디:</span> {submission.kakao_id}</div>
                     )}
+                    {/* 제출자가 상태 조회 링크를 잃어버렸을 때 카카오로 다시 보내주는 용도.
+                        lookup_token이 담긴 비밀 링크라 목록 응답에는 없고, 누를 때만 받아온다. */}
+                    <div className="space-y-2 pt-1">
+                        {statusLink ? (
+                            <>
+                                <div className="flex items-center gap-2">
+                                    <Input
+                                        readOnly
+                                        value={statusLink}
+                                        onFocus={e => e.target.select()}
+                                        variant="copy"
+                                    />
+                                    <Button
+                                        type="button"
+                                        onClick={handleCopyStatusLink}
+                                        variant="copy"
+                                    >
+                                        {statusLinkCopied ? '복사됨!' : '복사'}
+                                    </Button>
+                                </div>
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                    제출자 본인에게만 전달하세요. 이 링크로 진행 상태 확인과 출국 준비 서류 제출이 가능합니다.
+                                </p>
+                            </>
+                        ) : (
+                            <Button
+                                type="button"
+                                onClick={handleLoadStatusLink}
+                                variant="secondarySmall"
+                                disabled={statusLinkLoading}
+                            >
+                                {statusLinkLoading ? '불러오는 중...' : '🔗 제출자 상태 링크 받기'}
+                            </Button>
+                        )}
+                    </div>
                     <div className="text-sm"><span className="font-bold">항공사(제출자 입력):</span> {submission.airline || '-'}</div>
                     {submission.organization && (
                         <div className="text-sm"><span className="font-bold">지정 단체:</span> {submission.organization.name}</div>
